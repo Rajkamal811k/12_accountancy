@@ -103,6 +103,12 @@ function App() {
 
   const handleInputChange = (cellId, value) => {
     setAnswers((prev) => ({ ...prev, [cellId]: value }))
+    setCheckResult((prev) => {
+      if (!prev || prev.results?.[cellId] === undefined) return prev
+      const nextResults = { ...prev.results }
+      delete nextResults[cellId]
+      return { ...prev, results: nextResults }
+    })
   }
 
   const handleEnterNext = (currentInput) => {
