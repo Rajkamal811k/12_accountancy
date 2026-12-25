@@ -16,6 +16,8 @@ function loadProgress() {
 
 function App() {
   const [lang, setLang] = useState('en')
+  const [chapters, setChapters] = useState([])
+  const [selectedChapter, setSelectedChapter] = useState(1)
   const [questions, setQuestions] = useState([])
   const [selectedQId, setSelectedQId] = useState(null)
   const [setNumber, setSetNumber] = useState(1)
@@ -44,7 +46,33 @@ function App() {
 
   useEffect(() => {
     let active = true
-    fetch(`${API_BASE}/api/chapters/1/questions`)
+    fetch(`${API_BASE}/api/chapters`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json()
+      })
+      .then((data) => {
+        if (!active) return
+        setChapters(data)
+        if (data.length > 0) {
+          setSelectedChapter(data[0].number)
+        }
+      })
+      .catch((err) => {
+        if (active) setError(`Failed to load chapters: ${err.message}`)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!selectedChapter) return
+    let active = true
+    setQuestions([])
+    setSelectedQId(null)
+    setQuestionSet(null)
+    fetch(`${API_BASE}/api/chapters/${selectedChapter}/questions`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return res.json()
@@ -53,7 +81,9 @@ function App() {
         if (!active) return
         setQuestions(data)
         if (data.length > 0) {
-          setSelectedQId(data[0].id)
+          const firstId = data[0].id
+          setSelectedQId(firstId)
+          setSetNumber(progress[firstId]?.currentSet || 1)
         }
       })
       .catch((err) => {
@@ -62,7 +92,7 @@ function App() {
     return () => {
       active = false
     }
-  }, [])
+  }, [selectedChapter])
 
   useEffect(() => {
     if (!selectedQId) return
@@ -179,6 +209,9 @@ function App() {
   const currentIdx = questions.findIndex((q) => q.id === selectedQId)
   const prevQuestion = currentIdx > 0 ? questions[currentIdx - 1] : null
   const nextQuestion = currentIdx >= 0 && currentIdx + 1 < questions.length ? questions[currentIdx + 1] : null
+  const currentChapter = chapters.find((c) => c.number === selectedChapter)
+  const isMcq = questionSet?.template_type === 'mcq'
+  const totalSets = questionSet?.total_sets || 5
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -186,12 +219,18 @@ function App() {
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div>
             <h1 className="text-lg font-bold text-slate-900">{t.appTitle}</h1>
-            <p className="text-xs text-slate-500">{t.chapterSub}</p>
+            <p className="text-xs text-slate-500">
+              {currentChapter
+                ? lang === 'ta'
+                  ? currentChapter.title_ta
+                  : currentChapter.title_en
+                : t.chapterSub}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-              {t.solved}: {solvedCount} / {questions.length || 20}
+              {t.solved}: {solvedCount} / {questions.length || 0}
             </span>
 
             <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-slate-100 p-0.5">
@@ -218,6 +257,21 @@ function App() {
 
       <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
         <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+          {chapters.length > 1 && (
+            <select
+              aria-label="Select Topic or Exam Paper"
+              value={selectedChapter}
+              onChange={(e) => setSelectedChapter(Number(e.target.value))}
+              className="rounded-xl border border-slate-300 bg-blue-50/70 px-3 py-2 text-sm font-bold text-blue-900 focus:border-blue-600 focus:outline-none"
+            >
+              {chapters.map((ch) => (
+                <option key={ch.id} value={ch.number}>
+                  {lang === 'ta' ? ch.title_ta : ch.title_en}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             aria-label="Select Question"
             value={selectedQId || ''}
@@ -274,64 +328,69 @@ function App() {
                 <h2 className="text-lg font-bold text-slate-900">
                   {lang === 'ta' ? questionSet.title_ta : questionSet.title_en}
                 </h2>
-                <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white">
-                  {t.setLabel} {setNumber} of 5
-                </span>
+                {totalSets > 1 && (
+                  <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white">
+                    {t.setLabel} {setNumber} of {totalSets}
+                  </span>
+                )}
               </div>
 
               <p className="mb-4 text-base leading-relaxed text-slate-700">
                 {lang === 'ta'
                   ? questionSet.prompt_ta
-                  : lang === 'tanglish'
+                  : lang === 'tanglish' && selectedChapter === 1
                     ? getTanglishPrompt(questionSet.question_number, questionSet.prompt_en)
                     : questionSet.prompt_en}
               </p>
 
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                {t.givenData}
-              </div>
-
-              <div className="space-y-4">
-                {questionSet.given_data?.tables?.map((tbl, idx) => (
-                  <div key={idx} className="overflow-x-auto rounded-xl border border-slate-300">
-                    <table className="w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="bg-slate-100 text-slate-800 border-b border-slate-300">
-                          {(lang === 'ta' ? tbl.headers_ta : tbl.headers_en).map((h, i) => (
-                            <th
-                              key={i}
-                              className={`px-3.5 py-2.5 font-bold border-r border-slate-200 last:border-r-0 ${
-                                i > 0 ? 'text-right w-36' : 'text-left'
-                              }`}
-                            >
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tbl.rows.map((r, rIdx) => {
-                          const cells = lang === 'ta' ? r.ta : r.en
-                          return (
-                            <tr key={rIdx} className="border-b border-slate-200 last:border-b-0">
-                              {cells.map((c, cIdx) => (
-                                <td
-                                  key={cIdx}
-                                  className={`px-3.5 py-2.5 border-r border-slate-200 last:border-r-0 ${
-                                    cIdx > 0 ? 'text-right font-mono text-slate-900' : 'text-slate-700'
+              {questionSet.given_data?.tables?.length > 0 && (
+                <>
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {t.givenData}
+                  </div>
+                  <div className="space-y-4">
+                    {questionSet.given_data.tables.map((tbl, idx) => (
+                      <div key={idx} className="overflow-x-auto rounded-xl border border-slate-300">
+                        <table className="w-full border-collapse text-sm">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800 border-b border-slate-300">
+                              {(lang === 'ta' ? tbl.headers_ta : tbl.headers_en).map((h, i) => (
+                                <th
+                                  key={i}
+                                  className={`px-3.5 py-2.5 font-bold border-r border-slate-200 last:border-r-0 ${
+                                    i > 0 ? 'text-right w-36' : 'text-left'
                                   }`}
                                 >
-                                  {c}
-                                </td>
+                                  {h}
+                                </th>
                               ))}
                             </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
+                          </thead>
+                          <tbody>
+                            {tbl.rows.map((r, rIdx) => {
+                              const cells = lang === 'ta' ? r.ta : r.en
+                              return (
+                                <tr key={rIdx} className="border-b border-slate-200 last:border-b-0">
+                                  {cells.map((c, cIdx) => (
+                                    <td
+                                      key={cIdx}
+                                      className={`px-3.5 py-2.5 border-r border-slate-200 last:border-r-0 ${
+                                        cIdx > 0 ? 'text-right font-mono text-slate-900' : 'text-slate-700'
+                                      }`}
+                                    >
+                                      {c}
+                                    </td>
+                                  ))}
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
 
               {(lang === 'ta' ? questionSet.given_data?.notes_ta : questionSet.given_data?.notes_en)?.length > 0 && (
                 <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
@@ -345,36 +404,74 @@ function App() {
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  {t.answerSheet}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowHint((v) => !v)}
-                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
-                >
-                  💡 {showHint ? t.hideHint : t.needHint}
-                </button>
-              </div>
+              {isMcq ? (
+                <div className="space-y-2.5">
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Choose the correct option
+                  </div>
+                  {questionSet.given_data?.mcq?.options?.map((opt) => {
+                    const selected = answers.mcq === opt.key
+                    const mcqStatus = checkResult?.results?.mcq
+                    let cardCls = 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
+                    if (selected && mcqStatus === true) {
+                      cardCls = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
+                    } else if (selected && mcqStatus === false) {
+                      cardCls = 'border-rose-500 bg-rose-50 text-rose-900 font-semibold'
+                    } else if (selected) {
+                      cardCls = 'border-blue-600 bg-blue-50 text-blue-900 font-semibold'
+                    }
 
-              {showHint && (
-                <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
-                  {getHintText(questionSet.question_number, lang)}
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => handleInputChange('mcq', opt.key)}
+                        className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm transition cursor-pointer ${cardCls}`}
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-current text-xs font-bold uppercase">
+                          {opt.key}
+                        </span>
+                        <span>{lang === 'ta' ? opt.ta : opt.en}</span>
+                      </button>
+                    )
+                  })}
                 </div>
-              )}
+              ) : (
+                <>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      {t.answerSheet}
+                    </span>
+                    {selectedChapter === 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowHint((v) => !v)}
+                        className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      >
+                        💡 {showHint ? t.hideHint : t.needHint}
+                      </button>
+                    )}
+                  </div>
 
-              {questionSet.answer_tables.map((tbl) => (
-                <AccountancyTable
-                  key={tbl.id}
-                  table={tbl}
-                  lang={lang}
-                  answers={answers}
-                  checkResult={checkResult}
-                  onInputChange={handleInputChange}
-                  onEnterNext={handleEnterNext}
-                />
-              ))}
+                  {showHint && (
+                    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
+                      {getHintText(questionSet.question_number, lang)}
+                    </div>
+                  )}
+
+                  {questionSet.answer_tables.map((tbl) => (
+                    <AccountancyTable
+                      key={tbl.id}
+                      table={tbl}
+                      lang={lang}
+                      answers={answers}
+                      checkResult={checkResult}
+                      onInputChange={handleInputChange}
+                      onEnterNext={handleEnterNext}
+                    />
+                  ))}
+                </>
+              )}
 
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
@@ -417,7 +514,9 @@ function App() {
                       ? t.allCorrectMsg
                       : checkResult.next_set
                         ? t.mistakeMsg(checkResult.correct_count, checkResult.total_count)
-                        : t.lastSetMistakeMsg(checkResult.correct_count, checkResult.total_count)}
+                        : isMcq
+                          ? 'Incorrect option. Check Show Solution below to see why!'
+                          : t.lastSetMistakeMsg(checkResult.correct_count, checkResult.total_count)}
                   </span>
 
                   {!checkResult.all_correct && checkResult.next_set && (
@@ -429,7 +528,7 @@ function App() {
                       {t.tryNextSet(checkResult.next_set)}
                     </button>
                   )}
-                  {!checkResult.all_correct && checkResult.is_last_set && (
+                  {!checkResult.all_correct && !isMcq && checkResult.is_last_set && (
                     <button
                       type="button"
                       onClick={() => goToSet(1)}

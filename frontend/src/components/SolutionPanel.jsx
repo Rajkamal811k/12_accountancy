@@ -44,6 +44,12 @@ export default function SolutionPanel({
         </div>
       </div>
 
+      {solution.correct_key && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-800">
+          Correct Option: ({solution.correct_key})
+        </div>
+      )}
+
       <div className="mb-5 rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-line">
         {expLang === 'tanglish'
           ? solution.explanation_tanglish

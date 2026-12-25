@@ -64,6 +64,13 @@ def parse_amount(raw: str | int | float | None) -> int | None:
         return None
 
 
+def strip_given_data(given_data: dict) -> dict:
+    if not given_data or "mcq" not in given_data:
+        return given_data
+    mcq = {k: v for k, v in given_data["mcq"].items() if k != "correct_key"}
+    return {**given_data, "mcq": mcq}
+
+
 def strip_expected(answer_tables: list[dict]) -> list[dict]:
     sanitized = []
     for table in answer_tables:
@@ -183,9 +190,10 @@ def get_question_set(question_id: int, set_number: int):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT q.id, q.question_number, q.title_en, q.title_ta,
+                SELECT q.id, q.question_number, q.template_type, q.title_en, q.title_ta,
                        qs.set_number, qs.prompt_en, qs.prompt_ta,
-                       qs.given_data, qs.answer_tables
+                       qs.given_data, qs.answer_tables,
+                       (SELECT MAX(set_number) FROM question_sets WHERE question_id = q.id) AS total_sets
                 FROM question_sets qs
                 JOIN questions q ON q.id = qs.question_id
                 WHERE qs.question_id = %s AND qs.set_number = %s;
@@ -198,13 +206,15 @@ def get_question_set(question_id: int, set_number: int):
         return {
             "question_id": row[0],
             "question_number": row[1],
-            "title_en": row[2],
-            "title_ta": row[3],
-            "set_number": row[4],
-            "prompt_en": row[5],
-            "prompt_ta": row[6],
-            "given_data": row[7],
-            "answer_tables": strip_expected(row[8]),
+            "template_type": row[2],
+            "title_en": row[3],
+            "title_ta": row[4],
+            "set_number": row[5],
+            "total_sets": row[10] or 1,
+            "prompt_en": row[6],
+            "prompt_ta": row[7],
+            "given_data": strip_given_data(row[8]),
+            "answer_tables": strip_expected(row[9]),
         }
     finally:
         conn.close()
@@ -218,14 +228,36 @@ def check_question_set(question_id: int, set_number: int, payload: CheckRequest)
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT answer_tables FROM question_sets WHERE question_id = %s AND set_number = %s;",
+                """
+                SELECT q.template_type, qs.given_data, qs.answer_tables,
+                       (SELECT MAX(set_number) FROM question_sets WHERE question_id = q.id) AS total_sets
+                FROM question_sets qs
+                JOIN questions q ON q.id = qs.question_id
+                WHERE qs.question_id = %s AND qs.set_number = %s;
+                """,
                 (question_id, set_number),
             )
             row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Question set not found")
 
-        expected_map = extract_expected_map(row[0])
+        template_type, given_data, answer_tables, total_sets = row
+        max_set = total_sets or 1
+
+        if template_type == "mcq":
+            correct_key = str(given_data.get("mcq", {}).get("correct_key", "")).strip().lower()
+            user_key = str(payload.answers.get("mcq") or "").strip().lower()
+            is_right = bool(user_key) and user_key == correct_key
+            return {
+                "all_correct": is_right,
+                "correct_count": 1 if is_right else 0,
+                "total_count": 1,
+                "results": {"mcq": is_right},
+                "next_set": None,
+                "is_last_set": True,
+            }
+
+        expected_map = extract_expected_map(answer_tables)
         results: dict[str, bool] = {}
         correct_count = 0
         for cell_id, expected_val in expected_map.items():
@@ -242,8 +274,8 @@ def check_question_set(question_id: int, set_number: int, payload: CheckRequest)
             "correct_count": correct_count,
             "total_count": total_count,
             "results": results,
-            "next_set": set_number + 1 if (not all_correct and set_number < 5) else None,
-            "is_last_set": set_number == 5,
+            "next_set": set_number + 1 if (not all_correct and set_number < max_set) else None,
+            "is_last_set": set_number >= max_set,
         }
     finally:
         conn.close()
@@ -258,20 +290,23 @@ def get_question_solution(question_id: int, set_number: int):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT answer_tables, explanation_en, explanation_ta, explanation_tanglish
-                FROM question_sets
-                WHERE question_id = %s AND set_number = %s;
+                SELECT qs.given_data, qs.answer_tables, qs.explanation_en, qs.explanation_ta, qs.explanation_tanglish
+                FROM question_sets qs
+                WHERE qs.question_id = %s AND qs.set_number = %s;
                 """,
                 (question_id, set_number),
             )
             row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Solution not found")
+        given_data, answer_tables, exp_en, exp_ta, exp_tanglish = row
+        correct_key = given_data.get("mcq", {}).get("correct_key") if given_data else None
         return {
-            "answer_tables": row[0],
-            "explanation_en": row[1],
-            "explanation_ta": row[2],
-            "explanation_tanglish": row[3],
+            "correct_key": correct_key,
+            "answer_tables": answer_tables,
+            "explanation_en": exp_en,
+            "explanation_ta": exp_ta,
+            "explanation_tanglish": exp_tanglish,
         }
     finally:
         conn.close()
