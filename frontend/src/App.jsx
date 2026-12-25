@@ -210,16 +210,34 @@ function App() {
   const isExamPaper = selectedChapter >= 2000
   const matchesSection = (q, sec) => {
     if (sec === 'all') return true
-    if (sec === 'mcq') return q.question_number <= 20
-    if (sec === '2m') return q.question_number >= 21 && q.question_number <= 30
-    if (sec === '3m') return q.question_number >= 31 && q.question_number <= 40
-    if (sec === '5m') return q.question_number >= 41
+    if (isExamPaper) {
+      if (sec === 'mcq') return q.question_number <= 20
+      if (sec === '2m') return q.question_number >= 21 && q.question_number <= 30
+      if (sec === '3m') return q.question_number >= 31 && q.question_number <= 40
+      if (sec === '5m') return q.question_number >= 41
+    } else {
+      if (sec === '2m') return q.question_number <= 5
+      if (sec === '3m') return q.question_number >= 6 && q.question_number <= 15
+      if (sec === '5m') return q.question_number >= 16
+    }
     return true
   }
 
-  const visibleQuestions = isExamPaper
-    ? questions.filter((q) => matchesSection(q, section))
-    : questions
+  const visibleQuestions = questions.filter((q) => matchesSection(q, section))
+  const sectionPills = isExamPaper
+    ? [
+        { id: 'all', label: `All (${questions.length})` },
+        { id: 'mcq', label: `1 Mark MCQs (${questions.filter((q) => matchesSection(q, 'mcq')).length})` },
+        { id: '2m', label: `2 Marks (${questions.filter((q) => matchesSection(q, '2m')).length})` },
+        { id: '3m', label: `3 Marks (${questions.filter((q) => matchesSection(q, '3m')).length})` },
+        { id: '5m', label: `5 Marks (${questions.filter((q) => matchesSection(q, '5m')).length})` },
+      ]
+    : [
+        { id: 'all', label: `All (${questions.length})` },
+        { id: '2m', label: `2 Marks (${questions.filter((q) => matchesSection(q, '2m')).length})` },
+        { id: '3m', label: `3 Marks (${questions.filter((q) => matchesSection(q, '3m')).length})` },
+        { id: '5m', label: `5 Marks (${questions.filter((q) => matchesSection(q, '5m')).length})` },
+      ]
 
   const handleSectionChange = (nextSec) => {
     setSection(nextSec)
@@ -282,30 +300,22 @@ function App() {
 
       <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
         <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-          {isExamPaper && (
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { id: 'all', label: `All (${questions.length})` },
-                { id: 'mcq', label: `1 Mark MCQs (${questions.filter((q) => matchesSection(q, 'mcq')).length})` },
-                { id: '2m', label: `2 Marks (${questions.filter((q) => matchesSection(q, '2m')).length})` },
-                { id: '3m', label: `3 Marks (${questions.filter((q) => matchesSection(q, '3m')).length})` },
-                { id: '5m', label: `5 Marks (${questions.filter((q) => matchesSection(q, '5m')).length})` },
-              ].map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => handleSectionChange(pill.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    section === pill.id
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap gap-1.5">
+            {sectionPills.map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => handleSectionChange(pill.id)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  section === pill.id
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {chapters.length > 1 && (
