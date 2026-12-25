@@ -8,9 +8,15 @@ load_dotenv()
 
 app = FastAPI(title="12th Accountancy API", version="0.1.0")
 
-# Allow frontend origin (can be restricted via FRONTEND_URL env var after deployment)
-frontend_url = os.getenv("FRONTEND_URL", "*")
-allowed_origins = [frontend_url] if frontend_url != "*" else ["*"]
+# Allow frontend origin (comma-separated in FRONTEND_URL, or "*" for all)
+frontend_url = os.getenv(
+    "FRONTEND_URL",
+    "https://12accountancy-frontend-5qhs.vercel.app,http://localhost:5173",
+)
+if frontend_url.strip() == "*":
+    allowed_origins = ["*"]
+else:
+    allowed_origins = [origin.strip().rstrip("/") for origin in frontend_url.split(",") if origin.strip()]
 
 app.add_middleware(
     CORSMiddleware,

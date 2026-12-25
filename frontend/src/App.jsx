@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import './App.css'
 
-const DEFAULT_API_URL = import.meta.env.VITE_API_URL || ''
+const DEFAULT_API_URL = import.meta.env.VITE_API_URL || 'https://12-accountancy.vercel.app'
 
 function App() {
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL)
