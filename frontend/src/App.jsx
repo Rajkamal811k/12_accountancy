@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import './App.css'
+import AccountancyTable from './components/AccountancyTable'
+import CalculatorDrawer from './components/CalculatorDrawer'
+import SolutionPanel from './components/SolutionPanel'
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://12-accountancy-sps9.vercel.app').replace(/\/+$/, '')
 const STORAGE_KEY = 'acc12_progress_v1'
@@ -8,11 +10,11 @@ const UI_TEXT = {
   en: {
     appTitle: '12th Accountancy Practice',
     chapterSub: 'Chapter 1: Accounts from Incomplete Records',
-    questionsHeader: 'Chapter 1 Questions',
+    questionsHeader: 'Questions',
     solved: 'Solved',
     setLabel: 'Set',
     givenData: 'Given Information',
-    answerSheet: 'Answer Sheet (Type amounts only)',
+    answerSheet: 'Answer Sheet (Type amounts only · Press Enter for next cell)',
     checkAnswer: 'Check Answer',
     checking: 'Checking...',
     showSolution: 'Show Solution',
@@ -21,19 +23,28 @@ const UI_TEXT = {
     tryNextSet: (n) => `Try Similar Question (Set ${n})`,
     restartSet1: 'Restart from Set 1',
     allCorrectMsg: 'All answers are correct! Well done.',
-    mistakeMsg: (ok, tot) => `You got ${ok} of ${tot} correct. Review the highlighted cells or try a similar question with different numbers.`,
-    lastSetMistakeMsg: (ok, tot) => `You got ${ok} of ${tot} correct on Set 5. Check the worked solution below or restart from Set 1.`,
-    solutionTitle: 'Worked Solution & Explanation',
-    loading: 'Loading...',
+    mistakeMsg: (ok, tot) =>
+      `You got ${ok} of ${tot} correct. Review the red cells or try a similar question with new numbers.`,
+    lastSetMistakeMsg: (ok, tot) =>
+      `You got ${ok} of ${tot} correct on Set 5. Check the worked solution below or restart from Set 1.`,
+    loading: 'Loading question...',
+    focusMode: 'Focus Mode',
+    showSidebar: 'Questions List',
+    calc: 'Calculator',
+    prevQ: '← Previous',
+    nextQ: 'Next →',
+    filterAll: 'All',
+    filterUnsolved: 'Unsolved',
+    filterSolved: 'Solved',
   },
   ta: {
-    appTitle: '12-ஆம் வகுப்பு கணக்குப்பதிவியல் பயிற்சி',
+    appTitle: '12-ஆம் வகுப்பு கணக்குப்பதிவியல்',
     chapterSub: 'அலகு 1: முழுமை பெறா பதிவேடுகளிலிருந்து கணக்குகள்',
-    questionsHeader: 'அலகு 1 வினாக்கள்',
+    questionsHeader: 'வினாக்கள்',
     solved: 'முடிந்தது',
     setLabel: 'தொகுப்பு',
     givenData: 'கொடுக்கப்பட்ட விவரங்கள்',
-    answerSheet: 'விடைத்தாள் (தொகை மட்டும் தட்டச்சு செய்யவும்)',
+    answerSheet: 'விடைத்தாள் (தொகை மட்டும் · Enter அழுத்தி அடுத்த கட்டம் செல்லவும்)',
     checkAnswer: 'விடையைச் சரிபார்',
     checking: 'சரிபார்க்கிறது...',
     showSolution: 'தீர்வு காட்டு',
@@ -42,24 +53,20 @@ const UI_TEXT = {
     tryNextSet: (n) => `இதே போன்ற புதிய வினா (தொகுப்பு ${n})`,
     restartSet1: 'தொகுப்பு 1-லிருந்து தொடங்கு',
     allCorrectMsg: 'அனைத்து விடைகளும் சரி! வாழ்த்துகள்.',
-    mistakeMsg: (ok, tot) => `${tot}-இல் ${ok} விடைகள் சரி. சிவப்பு நிறக் கட்டங்களைச் சரிபார்க்கவும் அல்லது புதிய எண்களுடன் மீண்டும் முயற்சிக்கவும்.`,
-    lastSetMistakeMsg: (ok, tot) => `தொகுப்பு 5-இல் ${tot}-இல் ${ok} சரி. கீழே உள்ள தீர்வைப் பார்க்கவும் அல்லது தொகுப்பு 1-லிருந்து தொடங்கவும்.`,
-    solutionTitle: 'தீர்வு மற்றும் விளக்கம்',
-    loading: 'ஏற்றுகிறது...',
+    mistakeMsg: (ok, tot) =>
+      `${tot}-இல் ${ok} விடைகள் சரி. சிவப்பு கட்டங்களைச் சரிபார்க்கவும் அல்லது புதிய எண்களுடன் முயற்சிக்கவும்.`,
+    lastSetMistakeMsg: (ok, tot) =>
+      `தொகுப்பு 5-இல் ${tot}-இல் ${ok} சரி. கீழே தீர்வைப் பார்க்கவும் அல்லது தொகுப்பு 1-க்குச் செல்லவும்.`,
+    loading: 'வினா ஏற்றுகிறது...',
+    focusMode: 'முழுத் திரை',
+    showSidebar: 'வினா பட்டியல்',
+    calc: 'கணிப்பான்',
+    prevQ: '← முந்தைய வினா',
+    nextQ: 'அடுத்த வினா →',
+    filterAll: 'அனைத்தும்',
+    filterUnsolved: 'முடியாதவை',
+    filterSolved: 'முடிந்தவை',
   },
-}
-
-function fmtInr(n) {
-  if (n === null || n === undefined) return ''
-  const neg = n < 0
-  const s = String(Math.abs(n))
-  let res = s
-  if (s.length > 3) {
-    const last3 = s.slice(-3)
-    const rest = s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')
-    res = `${rest},${last3}`
-  }
-  return neg ? `-${res}` : res
 }
 
 function loadProgress() {
@@ -85,6 +92,9 @@ function App() {
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState(null)
   const [progress, setProgress] = useState(loadProgress)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [filter, setFilter] = useState('all')
+  const [calcOpen, setCalcOpen] = useState(false)
 
   const t = UI_TEXT[lang]
 
@@ -154,6 +164,15 @@ function App() {
     setAnswers((prev) => ({ ...prev, [cellId]: value }))
   }
 
+  const handleEnterNext = (currentInput) => {
+    const allInputs = Array.from(document.querySelectorAll('input[data-answer-input="true"]'))
+    const idx = allInputs.indexOf(currentInput)
+    if (idx >= 0 && idx + 1 < allInputs.length) {
+      allInputs[idx + 1].focus()
+      allInputs[idx + 1].select()
+    }
+  }
+
   const handleCheck = async () => {
     if (!selectedQId) return
     setChecking(true)
@@ -210,30 +229,67 @@ function App() {
   }
 
   const solvedCount = questions.filter((q) => progress[q.id]?.solved).length
+  const filteredQuestions = questions.filter((q) => {
+    const isSolved = Boolean(progress[q.id]?.solved)
+    if (filter === 'solved') return isSolved
+    if (filter === 'unsolved') return !isSolved
+    return true
+  })
+
+  const currentIdx = questions.findIndex((q) => q.id === selectedQId)
+  const prevQuestion = currentIdx > 0 ? questions[currentIdx - 1] : null
+  const nextQuestion = currentIdx >= 0 && currentIdx + 1 < questions.length ? questions[currentIdx + 1] : null
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <h1>{t.appTitle}</h1>
-          <p>{t.chapterSub}</p>
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm sm:px-6">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((v) => !v)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            {sidebarOpen ? `✕ ${t.focusMode}` : `☰ ${t.showSidebar}`}
+          </button>
+          <div>
+            <h1 className="text-base font-bold text-slate-900 sm:text-lg">{t.appTitle}</h1>
+            <p className="text-xs text-slate-500">{t.chapterSub}</p>
+          </div>
         </div>
-        <div className="topbar-actions">
-          <span className="progress-pill">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
             {t.solved}: {solvedCount} / {questions.length || 20}
           </span>
-          <div className="lang-toggle" role="group" aria-label="Language mode">
+
+          <button
+            type="button"
+            onClick={() => setCalcOpen((v) => !v)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              calcOpen
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            🧮 {t.calc}
+          </button>
+
+          <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-slate-100 p-0.5">
             <button
               type="button"
-              className={lang === 'en' ? 'active' : ''}
               onClick={() => setLang('en')}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
               English
             </button>
             <button
               type="button"
-              className={lang === 'ta' ? 'active' : ''}
               onClick={() => setLang('ta')}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                lang === 'ta' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
               தமிழ்
             </button>
@@ -241,51 +297,97 @@ function App() {
         </div>
       </header>
 
-      <div className="layout">
-        <aside className="sidebar">
-          <div className="sidebar-title">{t.questionsHeader}</div>
-          <div className="question-list">
-            {questions.map((q) => {
-              const isSolved = progress[q.id]?.solved
-              const qSet = progress[q.id]?.currentSet || 1
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  className={`q-item ${q.id === selectedQId ? 'active' : ''}`}
-                  onClick={() => selectQuestion(q.id)}
-                >
-                  <span>{lang === 'ta' ? q.title_ta : q.title_en}</span>
-                  <span className={`q-badge ${isSolved ? 'solved' : ''}`}>
-                    {isSolved ? '✓' : `S${qSet}`}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </aside>
+      <div className="flex flex-1 flex-col lg:flex-row">
+        {sidebarOpen && (
+          <aside className="w-full shrink-0 border-b border-slate-200 bg-white p-3 lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-76 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                {t.questionsHeader}
+              </span>
+              <span className="text-xs text-slate-400">{filteredQuestions.length}</span>
+            </div>
 
-        <main className="workspace">
+            <div className="mb-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+              {[
+                { id: 'all', label: t.filterAll },
+                { id: 'unsolved', label: t.filterUnsolved },
+                { id: 'solved', label: t.filterSolved },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`rounded-md py-1 text-xs font-semibold transition cursor-pointer ${
+                    filter === tab.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1 max-h-56 overflow-y-auto lg:max-h-none">
+              {filteredQuestions.map((q) => {
+                const isSolved = progress[q.id]?.solved
+                const qSet = progress[q.id]?.currentSet || 1
+                const isActive = q.id === selectedQId
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => selectQuestion(q.id)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition cursor-pointer ${
+                      isActive
+                        ? 'border-blue-300 bg-blue-50 font-semibold text-blue-900'
+                        : 'border-transparent text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="line-clamp-2">{lang === 'ta' ? q.title_ta : q.title_en}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        isSolved ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {isSolved ? '✓' : `S${qSet}`}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+        )}
+
+        <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
           {error && (
-            <div className="feedback-banner error" style={{ marginBottom: '1rem' }}>
-              <span>{error}</span>
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              {error}
             </div>
           )}
 
-          {loading && <div className="card">{t.loading}</div>}
+          {loading && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              {t.loading}
+            </div>
+          )}
 
           {!loading && questionSet && (
             <>
-              <section className="card">
-                <div className="q-header">
-                  <h2>{lang === 'ta' ? questionSet.title_ta : questionSet.title_en}</h2>
-                  <div className="set-pills">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {lang === 'ta' ? questionSet.title_ta : questionSet.title_en}
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
                         type="button"
-                        className={`set-pill ${setNumber === n ? 'active' : ''}`}
                         onClick={() => goToSet(n)}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                          setNumber === n
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                        }`}
                       >
                         {t.setLabel} {n}
                       </button>
@@ -293,146 +395,133 @@ function App() {
                   </div>
                 </div>
 
-                <p className="prompt-text">
+                <p className="mb-4 text-sm leading-relaxed text-slate-700">
                   {lang === 'ta' ? questionSet.prompt_ta : questionSet.prompt_en}
                 </p>
 
-                <div className="table-caption">{t.givenData}</div>
-                {questionSet.given_data?.tables?.map((tbl, idx) => (
-                  <div key={idx} className="ledger-table-wrap">
-                    <table className="acc-table">
-                      <thead>
-                        <tr>
-                          {(lang === 'ta' ? tbl.headers_ta : tbl.headers_en).map((h, i) => (
-                            <th key={i} className={i > 0 ? 'num' : ''}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tbl.rows.map((r, rIdx) => {
-                          const cells = lang === 'ta' ? r.ta : r.en
-                          return (
-                            <tr key={rIdx}>
-                              {cells.map((c, cIdx) => (
-                                <td key={cIdx} className={cIdx > 0 ? 'num' : ''}>{c}</td>
-                              ))}
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
+                <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {t.givenData}
+                </div>
+
+                <div className="space-y-4">
+                  {questionSet.given_data?.tables?.map((tbl, idx) => (
+                    <div key={idx} className="overflow-x-auto rounded-xl border border-slate-300">
+                      <table className="w-full border-collapse text-sm">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-800 border-b border-slate-300">
+                            {(lang === 'ta' ? tbl.headers_ta : tbl.headers_en).map((h, i) => (
+                              <th
+                                key={i}
+                                className={`px-3 py-2 font-bold border-r border-slate-200 last:border-r-0 ${
+                                  i > 0 ? 'text-right w-36' : 'text-left'
+                                }`}
+                              >
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tbl.rows.map((r, rIdx) => {
+                            const cells = lang === 'ta' ? r.ta : r.en
+                            return (
+                              <tr key={rIdx} className="border-b border-slate-200 last:border-b-0">
+                                {cells.map((c, cIdx) => (
+                                  <td
+                                    key={cIdx}
+                                    className={`px-3 py-2 border-r border-slate-200 last:border-r-0 ${
+                                      cIdx > 0 ? 'text-right font-mono text-slate-900' : 'text-slate-700'
+                                    }`}
+                                  >
+                                    {c}
+                                  </td>
+                                ))}
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </div>
 
                 {(lang === 'ta' ? questionSet.given_data?.notes_ta : questionSet.given_data?.notes_en)?.length > 0 && (
-                  <ul className="notes-list">
-                    {(lang === 'ta' ? questionSet.given_data.notes_ta : questionSet.given_data.notes_en).map((note, idx) => (
-                      <li key={idx}>{note}</li>
-                    ))}
+                  <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    {(lang === 'ta' ? questionSet.given_data.notes_ta : questionSet.given_data.notes_en).map(
+                      (note, idx) => (
+                        <li key={idx}>{note}</li>
+                      )
+                    )}
                   </ul>
                 )}
               </section>
 
-              <section className="card">
-                <div className="table-caption">{t.answerSheet}</div>
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {t.answerSheet}
+                </div>
+
                 {questionSet.answer_tables.map((tbl) => (
-                  <div key={tbl.id} className="ledger-table-wrap">
-                    <div className="table-caption">
-                      {lang === 'ta' ? tbl.title_ta : tbl.title_en}
-                    </div>
-                    <table className="acc-table">
-                      <thead>
-                        <tr>
-                          {tbl.columns.map((col) => (
-                            <th key={col.key} className={col.type === 'amount' ? 'num' : ''}>
-                              {lang === 'ta' ? col.label_ta : col.label_en}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tbl.rows.map((row, rIdx) => (
-                          <tr key={rIdx}>
-                            {row.map((cell, cIdx) => {
-                              if (cell.type === 'empty') {
-                                return <td key={cIdx} />
-                              }
-                              if (cell.type === 'text') {
-                                return (
-                                  <td key={cIdx}>
-                                    {lang === 'ta' ? cell.ta : cell.en}
-                                  </td>
-                                )
-                              }
-                              const status = checkResult?.results?.[cell.cell_id]
-                              const cls =
-                                status === true
-                                  ? 'cell-input correct'
-                                  : status === false
-                                    ? 'cell-input wrong'
-                                    : 'cell-input'
-                              return (
-                                <td key={cIdx} className="num">
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    className={cls}
-                                    placeholder="0"
-                                    value={answers[cell.cell_id] ?? ''}
-                                    onChange={(e) => handleInputChange(cell.cell_id, e.target.value)}
-                                  />
-                                </td>
-                              )
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <AccountancyTable
+                    key={tbl.id}
+                    table={tbl}
+                    lang={lang}
+                    answers={answers}
+                    checkResult={checkResult}
+                    onInputChange={handleInputChange}
+                    onEnterNext={handleEnterNext}
+                  />
                 ))}
 
-                <div className="action-bar">
+                <div className="mt-5 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    className="btn btn-primary"
                     onClick={handleCheck}
                     disabled={checking}
+                    className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
                   >
                     {checking ? t.checking : t.checkAnswer}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
                     onClick={handleToggleSolution}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 cursor-pointer"
                   >
                     {showSolution ? t.hideSolution : t.showSolution}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
                     onClick={() => {
                       setAnswers({})
                       setCheckResult(null)
                     }}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 cursor-pointer"
                   >
                     {t.clear}
                   </button>
                 </div>
 
                 {checkResult && (
-                  <div className={`feedback-banner ${checkResult.all_correct ? 'success' : 'error'}`}>
-                    <span>
+                  <div
+                    className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+                      checkResult.all_correct
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                        : 'border-rose-300 bg-rose-50 text-rose-900'
+                    }`}
+                  >
+                    <span className="font-medium">
                       {checkResult.all_correct
                         ? t.allCorrectMsg
                         : checkResult.next_set
                           ? t.mistakeMsg(checkResult.correct_count, checkResult.total_count)
                           : t.lastSetMistakeMsg(checkResult.correct_count, checkResult.total_count)}
                     </span>
+
                     {!checkResult.all_correct && checkResult.next_set && (
                       <button
                         type="button"
-                        className="btn btn-warning"
                         onClick={() => goToSet(checkResult.next_set)}
+                        className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-amber-700 cursor-pointer"
                       >
                         {t.tryNextSet(checkResult.next_set)}
                       </button>
@@ -440,8 +529,8 @@ function App() {
                     {!checkResult.all_correct && checkResult.is_last_set && (
                       <button
                         type="button"
-                        className="btn btn-secondary"
                         onClick={() => goToSet(1)}
+                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
                       >
                         {t.restartSet1}
                       </button>
@@ -450,83 +539,41 @@ function App() {
                 )}
               </section>
 
-              {showSolution && solution && (
-                <section className="card">
-                  <div className="table-caption">{t.solutionTitle}</div>
-
-                  {solution.answer_tables.map((tbl) => (
-                    <div key={tbl.id} className="ledger-table-wrap">
-                      <div className="table-caption">
-                        {lang === 'ta' ? tbl.title_ta : tbl.title_en}
-                      </div>
-                      <table className="acc-table">
-                        <thead>
-                          <tr>
-                            {tbl.columns.map((col) => (
-                              <th key={col.key} className={col.type === 'amount' ? 'num' : ''}>
-                                {lang === 'ta' ? col.label_ta : col.label_en}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {tbl.rows.map((row, rIdx) => (
-                            <tr key={rIdx}>
-                              {row.map((cell, cIdx) => {
-                                if (cell.type === 'empty') return <td key={cIdx} />
-                                if (cell.type === 'text') {
-                                  return <td key={cIdx}>{lang === 'ta' ? cell.ta : cell.en}</td>
-                                }
-                                return (
-                                  <td key={cIdx} className="num" style={{ fontWeight: 700, color: '#065f46' }}>
-                                    {fmtInr(cell.expected)}
-                                  </td>
-                                )
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
-
-                  <div className="exp-tabs">
-                    <button
-                      type="button"
-                      className={expLang === 'tanglish' ? 'active' : ''}
-                      onClick={() => setExpLang('tanglish')}
-                    >
-                      Tanglish
-                    </button>
-                    <button
-                      type="button"
-                      className={expLang === 'en' ? 'active' : ''}
-                      onClick={() => setExpLang('en')}
-                    >
-                      English
-                    </button>
-                    <button
-                      type="button"
-                      className={expLang === 'ta' ? 'active' : ''}
-                      onClick={() => setExpLang('ta')}
-                    >
-                      தமிழ்
-                    </button>
-                  </div>
-
-                  <div className="exp-box">
-                    {expLang === 'tanglish'
-                      ? solution.explanation_tanglish
-                      : expLang === 'ta'
-                        ? solution.explanation_ta
-                        : solution.explanation_en}
-                  </div>
-                </section>
+              {showSolution && (
+                <SolutionPanel
+                  solution={solution}
+                  lang={lang}
+                  expLang={expLang}
+                  setExpLang={setExpLang}
+                  answers={answers}
+                  checkResult={checkResult}
+                />
               )}
+
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  disabled={!prevQuestion}
+                  onClick={() => prevQuestion && selectQuestion(prevQuestion.id)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {t.prevQ}
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextQuestion}
+                  onClick={() => nextQuestion && selectQuestion(nextQuestion.id)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {t.nextQ}
+                </button>
+              </div>
             </>
           )}
         </main>
       </div>
+
+      <CalculatorDrawer open={calcOpen} onClose={() => setCalcOpen(false)} lang={lang} />
     </div>
   )
 }
