@@ -15,18 +15,10 @@ export default function SolutionPanel({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            {lang === 'ta'
-              ? 'தீர்வு மற்றும் விளக்கம்'
-              : lang === 'tanglish'
-                ? 'Worked Solution & Easy Explanation'
-                : 'Worked Solution & Explanation'}
+            Worked Solution & Explanation
           </h3>
           <p className="text-xs text-slate-500">
-            {lang === 'ta'
-              ? 'தவறான விடைகளுக்குப் பக்கத்தில் சரியான விடை காட்டப்படும்.'
-              : lang === 'tanglish'
-                ? 'Thappu panna box pakkathulaye correct answer green-la kaattum.'
-                : 'Wrong entries (if any) are shown side-by-side with the correct figures.'}
+            Wrong entries (if any) are shown side-by-side with the correct figures.
           </p>
         </div>
 

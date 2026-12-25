@@ -66,7 +66,7 @@ export default function CalculatorDrawer({ open, onClose, lang }) {
     <div className="fixed bottom-4 right-4 z-40 w-72 rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden">
       <div className="flex items-center justify-between bg-slate-900 px-3.5 py-2.5 text-white">
         <span className="text-xs font-semibold tracking-wide uppercase">
-          {lang === 'ta' ? 'கணக்கீட்டுப் பலகை' : 'Rough Calculator'}
+          Rough Calculator
         </span>
         <button
           type="button"

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import AccountancyTable from './components/AccountancyTable'
 import CalculatorDrawer from './components/CalculatorDrawer'
 import SolutionPanel from './components/SolutionPanel'
-import { UI_TEXT, getHintText } from './utils/i18n'
+import { APP_TEXT, getHintText, getTanglishPrompt } from './utils/i18n'
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://12-accountancy-sps9.vercel.app').replace(/\/+$/, '')
 const STORAGE_KEY = 'acc12_progress_v1'
@@ -38,7 +38,7 @@ function App() {
   const [calcOpen, setCalcOpen] = useState(false)
   const [showWelcome, setShowWelcome] = useState(() => localStorage.getItem(WELCOME_KEY) !== '1')
 
-  const t = UI_TEXT[lang]
+  const t = APP_TEXT
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress))
@@ -380,7 +380,11 @@ function App() {
                 </div>
 
                 <p className="mb-4 text-sm leading-relaxed text-slate-700">
-                  {lang === 'ta' ? questionSet.prompt_ta : questionSet.prompt_en}
+                  {lang === 'ta'
+                    ? questionSet.prompt_ta
+                    : lang === 'tanglish'
+                      ? getTanglishPrompt(questionSet.question_number, questionSet.prompt_en)
+                      : questionSet.prompt_en}
                 </p>
 
                 <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
