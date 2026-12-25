@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import AccountancyTable from './components/AccountancyTable'
+import LoginScreen from './components/LoginScreen'
 import SolutionPanel from './components/SolutionPanel'
+import { supabase } from './lib/supabase'
 import { APP_TEXT, getHintText, getTanglishPrompt } from './utils/i18n'
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://12-accountancy-sps9.vercel.app').replace(/\/+$/, '')
@@ -15,6 +17,8 @@ function loadProgress() {
 }
 
 function App() {
+  const [session, setSession] = useState(null)
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase))
   const [lang, setLang] = useState('en')
   const [chapters, setChapters] = useState([])
   const [selectedChapter, setSelectedChapter] = useState(1)
@@ -39,6 +43,54 @@ function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress))
   }, [progress])
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false)
+      return
+    }
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session ?? null)
+      setAuthLoading(false)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession ?? null)
+      setAuthLoading(false)
+    })
+    return () => {
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!session?.access_token) return
+    fetch(`${API_BASE}/api/progress`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cloud) => {
+        if (cloud && typeof cloud === 'object') {
+          setProgress((prev) => ({ ...prev, ...cloud }))
+        }
+      })
+      .catch(() => {})
+  }, [session?.access_token])
+
+  const syncProgressToCloud = (questionId, solved, nextSet) => {
+    if (!session?.access_token) return
+    fetch(`${API_BASE}/api/progress`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        question_id: questionId,
+        solved: Boolean(solved),
+        current_set: nextSet,
+      }),
+    }).catch(() => {})
+  }
 
   const handleLangChange = (nextLang) => {
     setLang(nextLang)
@@ -170,6 +222,7 @@ function App() {
           ...prev,
           [selectedQId]: { ...(prev[selectedQId] || {}), solved: true, currentSet: setNumber },
         }))
+        syncProgressToCloud(selectedQId, true, setNumber)
       }
     } catch (err) {
       setError(`Check failed: ${err.message}`)
@@ -200,10 +253,12 @@ function App() {
   const goToSet = (nextSet) => {
     setSetNumber(nextSet)
     if (selectedQId) {
+      const wasSolved = Boolean(progress[selectedQId]?.solved)
       setProgress((prev) => ({
         ...prev,
         [selectedQId]: { ...(prev[selectedQId] || {}), currentSet: nextSet },
       }))
+      syncProgressToCloud(selectedQId, wasSolved, nextSet)
     }
   }
 
@@ -256,6 +311,21 @@ function App() {
   const isMcq = questionSet?.template_type === 'mcq'
   const totalSets = questionSet?.total_sets || 5
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Loading...
+      </div>
+    )
+  }
+
+  if (!session) {
+    return <LoginScreen />
+  }
+
+  const userName = session.user?.user_metadata?.full_name || session.user?.email || 'Student'
+  const avatarUrl = session.user?.user_metadata?.avatar_url
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
@@ -293,6 +363,23 @@ function App() {
                   {mode.label}
                 </button>
               ))}
+            </div>
+
+            <div className="flex items-center gap-2 border-l border-slate-200 pl-2.5">
+              {avatarUrl && (
+                <img
+                  src={avatarUrl}
+                  alt={userName}
+                  className="h-7 w-7 rounded-full border border-slate-300"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => supabase?.auth.signOut()}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Sign out
+              </button>
             </div>
           </div>
         </div>

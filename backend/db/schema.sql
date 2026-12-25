@@ -32,3 +32,13 @@ CREATE TABLE IF NOT EXISTS question_sets (
 
 CREATE INDEX IF NOT EXISTS idx_questions_chapter ON questions(chapter_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_question_sets_qid_set ON question_sets(question_id, set_number);
+
+CREATE TABLE IF NOT EXISTS user_progress (
+    user_id TEXT NOT NULL,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    solved BOOLEAN NOT NULL DEFAULT FALSE,
+    current_set INTEGER NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, question_id)
+);
+

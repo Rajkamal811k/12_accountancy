@@ -1,8 +1,11 @@
 import os
 import re
 import sys
+import json
+import urllib.request
+import urllib.error
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -39,6 +42,35 @@ app.add_middleware(
 
 class CheckRequest(BaseModel):
     answers: dict[str, str | int | float | None]
+
+
+class ProgressUpdateRequest(BaseModel):
+    question_id: int
+    solved: bool = False
+    current_set: int = 1
+
+
+def get_supabase_user_id(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing Bearer token")
+    token = authorization.split(" ", 1)[1].strip()
+    supabase_url = os.getenv("SUPABASE_URL", "https://fkanajeppbrksdhttims.supabase.co").rstrip("/")
+    anon_key = os.getenv("SUPABASE_ANON_KEY", "")
+    headers = {"Authorization": f"Bearer {token}"}
+    if anon_key:
+        headers["apikey"] = anon_key
+    req = urllib.request.Request(f"{supabase_url}/auth/v1/user", headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            user_id = data.get("id")
+            if not user_id:
+                raise HTTPException(status_code=401, detail="Invalid user token")
+            return user_id
+    except urllib.error.HTTPError as e:
+        raise HTTPException(status_code=401, detail=f"Auth verification failed ({e.code})")
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Auth verification error: {e}")
 
 
 def parse_amount(raw: str | int | float | None) -> int | None:
@@ -308,5 +340,50 @@ def get_question_solution(question_id: int, set_number: int):
             "explanation_ta": exp_ta,
             "explanation_tanglish": exp_tanglish,
         }
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress")
+def get_user_progress(authorization: str | None = Header(default=None)):
+    user_id = get_supabase_user_id(authorization)
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT question_id, solved, current_set FROM user_progress WHERE user_id = %s;",
+                (user_id,),
+            )
+            rows = cur.fetchall()
+        return {
+            str(r[0]): {"solved": bool(r[1]), "currentSet": int(r[2])}
+            for r in rows
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/progress")
+def upsert_user_progress(
+    payload: ProgressUpdateRequest,
+    authorization: str | None = Header(default=None),
+):
+    user_id = get_supabase_user_id(authorization)
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO user_progress (user_id, question_id, solved, current_set, updated_at)
+                    VALUES (%s, %s, %s, %s, NOW())
+                    ON CONFLICT (user_id, question_id) DO UPDATE
+                    SET solved = EXCLUDED.solved OR user_progress.solved,
+                        current_set = EXCLUDED.current_set,
+                        updated_at = NOW();
+                    """,
+                    (user_id, payload.question_id, payload.solved, payload.current_set),
+                )
+        return {"status": "ok"}
     finally:
         conn.close()
