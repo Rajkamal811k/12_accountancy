@@ -2,72 +2,11 @@ import { useEffect, useState } from 'react'
 import AccountancyTable from './components/AccountancyTable'
 import CalculatorDrawer from './components/CalculatorDrawer'
 import SolutionPanel from './components/SolutionPanel'
+import { UI_TEXT, getHintText } from './utils/i18n'
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://12-accountancy-sps9.vercel.app').replace(/\/+$/, '')
 const STORAGE_KEY = 'acc12_progress_v1'
-
-const UI_TEXT = {
-  en: {
-    appTitle: '12th Accountancy Practice',
-    chapterSub: 'Chapter 1: Accounts from Incomplete Records',
-    questionsHeader: 'Questions',
-    solved: 'Solved',
-    setLabel: 'Set',
-    givenData: 'Given Information',
-    answerSheet: 'Answer Sheet (Type amounts only · Press Enter for next cell)',
-    checkAnswer: 'Check Answer',
-    checking: 'Checking...',
-    showSolution: 'Show Solution',
-    hideSolution: 'Hide Solution',
-    clear: 'Clear',
-    tryNextSet: (n) => `Try Similar Question (Set ${n})`,
-    restartSet1: 'Restart from Set 1',
-    allCorrectMsg: 'All answers are correct! Well done.',
-    mistakeMsg: (ok, tot) =>
-      `You got ${ok} of ${tot} correct. Review the red cells or try a similar question with new numbers.`,
-    lastSetMistakeMsg: (ok, tot) =>
-      `You got ${ok} of ${tot} correct on Set 5. Check the worked solution below or restart from Set 1.`,
-    loading: 'Loading question...',
-    focusMode: 'Focus Mode',
-    showSidebar: 'Questions List',
-    calc: 'Calculator',
-    prevQ: '← Previous',
-    nextQ: 'Next →',
-    filterAll: 'All',
-    filterUnsolved: 'Unsolved',
-    filterSolved: 'Solved',
-  },
-  ta: {
-    appTitle: '12-ஆம் வகுப்பு கணக்குப்பதிவியல்',
-    chapterSub: 'அலகு 1: முழுமை பெறா பதிவேடுகளிலிருந்து கணக்குகள்',
-    questionsHeader: 'வினாக்கள்',
-    solved: 'முடிந்தது',
-    setLabel: 'தொகுப்பு',
-    givenData: 'கொடுக்கப்பட்ட விவரங்கள்',
-    answerSheet: 'விடைத்தாள் (தொகை மட்டும் · Enter அழுத்தி அடுத்த கட்டம் செல்லவும்)',
-    checkAnswer: 'விடையைச் சரிபார்',
-    checking: 'சரிபார்க்கிறது...',
-    showSolution: 'தீர்வு காட்டு',
-    hideSolution: 'தீர்வு மறை',
-    clear: 'அழி',
-    tryNextSet: (n) => `இதே போன்ற புதிய வினா (தொகுப்பு ${n})`,
-    restartSet1: 'தொகுப்பு 1-லிருந்து தொடங்கு',
-    allCorrectMsg: 'அனைத்து விடைகளும் சரி! வாழ்த்துகள்.',
-    mistakeMsg: (ok, tot) =>
-      `${tot}-இல் ${ok} விடைகள் சரி. சிவப்பு கட்டங்களைச் சரிபார்க்கவும் அல்லது புதிய எண்களுடன் முயற்சிக்கவும்.`,
-    lastSetMistakeMsg: (ok, tot) =>
-      `தொகுப்பு 5-இல் ${tot}-இல் ${ok} சரி. கீழே தீர்வைப் பார்க்கவும் அல்லது தொகுப்பு 1-க்குச் செல்லவும்.`,
-    loading: 'வினா ஏற்றுகிறது...',
-    focusMode: 'முழுத் திரை',
-    showSidebar: 'வினா பட்டியல்',
-    calc: 'கணிப்பான்',
-    prevQ: '← முந்தைய வினா',
-    nextQ: 'அடுத்த வினா →',
-    filterAll: 'அனைத்தும்',
-    filterUnsolved: 'முடியாதவை',
-    filterSolved: 'முடிந்தவை',
-  },
-}
+const WELCOME_KEY = 'acc12_welcome_dismissed'
 
 function loadProgress() {
   try {
@@ -87,20 +26,30 @@ function App() {
   const [checkResult, setCheckResult] = useState(null)
   const [solution, setSolution] = useState(null)
   const [showSolution, setShowSolution] = useState(false)
+  const [showHint, setShowHint] = useState(false)
   const [expLang, setExpLang] = useState('tanglish')
   const [loading, setLoading] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState(null)
   const [progress, setProgress] = useState(loadProgress)
+  const [streak, setStreak] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [filter, setFilter] = useState('all')
   const [calcOpen, setCalcOpen] = useState(false)
+  const [showWelcome, setShowWelcome] = useState(() => localStorage.getItem(WELCOME_KEY) !== '1')
 
   const t = UI_TEXT[lang]
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress))
   }, [progress])
+
+  const handleLangChange = (nextLang) => {
+    setLang(nextLang)
+    if (nextLang === 'ta') setExpLang('ta')
+    else if (nextLang === 'tanglish') setExpLang('tanglish')
+    else setExpLang('en')
+  }
 
   useEffect(() => {
     let active = true
@@ -133,6 +82,7 @@ function App() {
     setCheckResult(null)
     setSolution(null)
     setShowSolution(false)
+    setShowHint(false)
 
     fetch(`${API_BASE}/api/questions/${selectedQId}/sets/${setNumber}`)
       .then((res) => {
@@ -187,10 +137,13 @@ function App() {
       const data = await res.json()
       setCheckResult(data)
       if (data.all_correct) {
+        setStreak((s) => s + 1)
         setProgress((prev) => ({
           ...prev,
           [selectedQId]: { ...(prev[selectedQId] || {}), solved: true, currentSet: setNumber },
         }))
+      } else {
+        setStreak(0)
       }
     } catch (err) {
       setError(`Check failed: ${err.message}`)
@@ -228,6 +181,11 @@ function App() {
     }
   }
 
+  const dismissWelcome = () => {
+    setShowWelcome(false)
+    localStorage.setItem(WELCOME_KEY, '1')
+  }
+
   const solvedCount = questions.filter((q) => progress[q.id]?.solved).length
   const filteredQuestions = questions.filter((q) => {
     const isSolved = Boolean(progress[q.id]?.solved)
@@ -258,8 +216,14 @@ function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {streak > 0 && (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">
+              🔥 {t.streak}: {streak}
+            </span>
+          )}
+
           <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-            {t.solved}: {solvedCount} / {questions.length || 20}
+            ⭐ {t.solved}: {solvedCount} / {questions.length || 20}
           </span>
 
           <button
@@ -275,24 +239,22 @@ function App() {
           </button>
 
           <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`rounded-md px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                lang === 'en' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('ta')}
-              className={`rounded-md px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                lang === 'ta' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              தமிழ்
-            </button>
+            {[
+              { id: 'en', label: 'English' },
+              { id: 'ta', label: 'தமிழ்' },
+              { id: 'tanglish', label: 'Tanglish' },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => handleLangChange(mode.id)}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  lang === mode.id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
           </div>
         </div>
       </header>
@@ -358,6 +320,28 @@ function App() {
         )}
 
         <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 p-4 sm:p-6">
+          {showWelcome && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4 text-sm text-indigo-950">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-bold mb-1">👋 {t.welcomeTitle}</div>
+                  <ul className="space-y-0.5 text-xs sm:text-sm text-indigo-900">
+                    {t.welcomeSteps.map((step, i) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissWelcome}
+                  className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  {t.gotIt}
+                </button>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               {error}
@@ -457,9 +441,24 @@ function App() {
               </section>
 
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  {t.answerSheet}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {t.answerSheet}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowHint((v) => !v)}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                  >
+                    💡 {showHint ? t.hideHint : t.needHint}
+                  </button>
                 </div>
+
+                {showHint && (
+                  <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
+                    {getHintText(questionSet.question_number, lang)}
+                  </div>
+                )}
 
                 {questionSet.answer_tables.map((tbl) => (
                   <AccountancyTable
@@ -478,16 +477,16 @@ function App() {
                     type="button"
                     onClick={handleCheck}
                     disabled={checking}
-                    className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                    className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
                   >
-                    {checking ? t.checking : t.checkAnswer}
+                    ✓ {checking ? t.checking : t.checkAnswer}
                   </button>
                   <button
                     type="button"
                     onClick={handleToggleSolution}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 cursor-pointer"
+                    className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 cursor-pointer"
                   >
-                    {showSolution ? t.hideSolution : t.showSolution}
+                    📖 {showSolution ? t.hideSolution : t.showSolution}
                   </button>
                   <button
                     type="button"
@@ -495,7 +494,7 @@ function App() {
                       setAnswers({})
                       setCheckResult(null)
                     }}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 cursor-pointer"
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 cursor-pointer"
                   >
                     {t.clear}
                   </button>
@@ -509,7 +508,7 @@ function App() {
                         : 'border-rose-300 bg-rose-50 text-rose-900'
                     }`}
                   >
-                    <span className="font-medium">
+                    <span className="font-semibold">
                       {checkResult.all_correct
                         ? t.allCorrectMsg
                         : checkResult.next_set
@@ -555,7 +554,7 @@ function App() {
                   type="button"
                   disabled={!prevQuestion}
                   onClick={() => prevQuestion && selectQuestion(prevQuestion.id)}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {t.prevQ}
                 </button>
@@ -563,7 +562,7 @@ function App() {
                   type="button"
                   disabled={!nextQuestion}
                   onClick={() => nextQuestion && selectQuestion(nextQuestion.id)}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {t.nextQ}
                 </button>
