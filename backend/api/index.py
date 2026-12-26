@@ -54,8 +54,16 @@ def get_supabase_user_id(authorization: str | None) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Missing Bearer token")
     token = authorization.split(" ", 1)[1].strip()
-    supabase_url = os.getenv("SUPABASE_URL", "https://fkanajeppbrksdhttims.supabase.co").rstrip("/")
-    anon_key = os.getenv("SUPABASE_ANON_KEY", "")
+    supabase_url = (
+        os.getenv("SUPABASE_URL")
+        or os.getenv("ACC_12_DB_SUPABASE_URL")
+        or "https://fkanajeppbrksdhttims.supabase.co"
+    ).rstrip("/")
+    anon_key = (
+        os.getenv("SUPABASE_ANON_KEY")
+        or os.getenv("NEXT_PUBLIC_ACC_12_DB_SUPABASE_ANON_KEY")
+        or ""
+    )
     headers = {"Authorization": f"Bearer {token}"}
     if anon_key:
         headers["apikey"] = anon_key
