@@ -22,7 +22,7 @@ app = FastAPI(title="12th Accountancy API", version="0.2.0")
 
 frontend_url = os.getenv(
     "FRONTEND_URL",
-    "https://12accountancy-frontend-5qhs.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
+    "https://12accountancy-frontend.vercel.app,https://12accountancy-frontend-5qhs.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
 )
 if frontend_url.strip() == "*":
     allowed_origins = ["*"]
