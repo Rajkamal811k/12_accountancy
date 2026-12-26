@@ -20,20 +20,28 @@ from db.connection import get_connection
 
 app = FastAPI(title="12th Accountancy API", version="0.2.0")
 
-frontend_url = os.getenv(
-    "FRONTEND_URL",
-    "https://12accountancy-frontend.vercel.app,https://12accountancy-frontend-5qhs.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
-)
+# Allow known frontend origins plus any additional origins from FRONTEND_URL
+default_origins = [
+    "https://12accountancy-frontend.vercel.app",
+    "https://12accountancy-frontend-5qhs.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+frontend_url = os.getenv("FRONTEND_URL", "")
 if frontend_url.strip() == "*":
     allowed_origins = ["*"]
+    origin_regex = None
 else:
-    allowed_origins = [
+    extra_origins = [
         origin.strip().rstrip("/") for origin in frontend_url.split(",") if origin.strip()
     ]
+    allowed_origins = list(dict.fromkeys(default_origins + extra_origins))
+    origin_regex = r"https://12accountancy-frontend.*\.vercel\.app"
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
