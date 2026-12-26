@@ -403,3 +403,353 @@ def upsert_user_progress(
         return {"status": "ok"}
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Previous Year Question Bank APIs (2022 - 2026)
+# ---------------------------------------------------------------------------
+class AttemptRequest(BaseModel):
+    is_correct: bool = False
+    selected_option: str | None = None
+
+
+def try_get_user_id(authorization: str | None) -> str | None:
+    if not authorization:
+        return None
+    try:
+        return get_supabase_user_id(authorization)
+    except HTTPException:
+        return None
+
+
+@app.get("/api/qb/summary")
+def qb_summary(authorization: str | None = Header(default=None)):
+    user_id = try_get_user_id(authorization)
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE marks = 1) AS m1,
+                    COUNT(*) FILTER (WHERE marks = 2) AS m2,
+                    COUNT(*) FILTER (WHERE marks = 3) AS m3,
+                    COUNT(*) FILTER (WHERE marks = 5) AS m5
+                FROM exam_questions;
+                """
+            )
+            total, m1, m2, m3, m5 = cur.fetchone()
+
+            cur.execute("SELECT DISTINCT exam_year FROM exam_questions ORDER BY exam_year DESC;")
+            years = [r[0] for r in cur.fetchall()]
+
+            cur.execute("SELECT DISTINCT chapter_name FROM exam_questions ORDER BY chapter_name;")
+            chapters = [r[0] for r in cur.fetchall()]
+
+            cur.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT repeat_group FROM exam_questions
+                    WHERE repeat_group IS NOT NULL
+                    GROUP BY repeat_group HAVING COUNT(*) > 1
+                ) t;
+                """
+            )
+            repeated_groups = cur.fetchone()[0]
+
+            bookmarked_count = 0
+            attempted_count = 0
+            correct_count = 0
+            if user_id:
+                cur.execute("SELECT COUNT(*) FROM user_bookmarks WHERE user_id = %s;", (user_id,))
+                bookmarked_count = cur.fetchone()[0]
+                cur.execute(
+                    "SELECT COUNT(*), COUNT(*) FILTER (WHERE is_correct) FROM user_qb_progress WHERE user_id = %s;",
+                    (user_id,),
+                )
+                attempted_count, correct_count = cur.fetchone()
+
+        return {
+            "total": total,
+            "marks_1": m1,
+            "marks_2": m2,
+            "marks_3": m3,
+            "marks_5": m5,
+            "repeated_groups": repeated_groups,
+            "years": years,
+            "chapters": chapters,
+            "bookmarked_count": bookmarked_count,
+            "attempted_count": attempted_count,
+            "correct_count": correct_count,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/qb/questions")
+def qb_list_questions(
+    year: int | None = None,
+    marks: int | None = None,
+    chapter: str | None = None,
+    search: str | None = None,
+    repeated_only: bool = False,
+    bookmarked_only: bool = False,
+    authorization: str | None = Header(default=None),
+):
+    user_id = try_get_user_id(authorization)
+    conn = get_connection()
+    try:
+        conditions = []
+        params: list = []
+        if year is not None:
+            conditions.append("eq.exam_year = %s")
+            params.append(year)
+        if marks is not None:
+            conditions.append("eq.marks = %s")
+            params.append(marks)
+        if chapter:
+            conditions.append("eq.chapter_name = %s")
+            params.append(chapter)
+        if search:
+            like = f"%{search.strip()}%"
+            conditions.append(
+                "(eq.question_en ILIKE %s OR eq.question_ta ILIKE %s OR eq.chapter_name ILIKE %s OR eq.answer_en ILIKE %s OR CAST(eq.exam_year AS TEXT) ILIKE %s)"
+            )
+            params.extend([like, like, like, like, like])
+        if repeated_only:
+            conditions.append("rc.occurrences > 1")
+        if bookmarked_only:
+            if not user_id:
+                return []
+            conditions.append("ub.user_id IS NOT NULL")
+
+        where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+        query = f"""
+            WITH repeat_counts AS (
+                SELECT repeat_group, COUNT(*) AS occurrences, ARRAY_AGG(exam_year ORDER BY exam_year) AS years
+                FROM exam_questions
+                WHERE repeat_group IS NOT NULL
+                GROUP BY repeat_group
+            )
+            SELECT
+                eq.id, eq.exam_year, eq.exam_session, eq.question_number, eq.sub_part,
+                eq.marks, eq.question_type, eq.chapter_name,
+                eq.question_en, eq.question_ta, eq.options, eq.correct_option,
+                eq.answer_en, eq.answer_ta, eq.answer_tanglish, eq.answer_tables,
+                eq.source_qp_file, eq.source_qp_page, eq.source_ak_file, eq.source_ak_page,
+                eq.repeat_group,
+                COALESCE(rc.occurrences, 1) AS occurrences,
+                COALESCE(rc.years, ARRAY[eq.exam_year]) AS appeared_years,
+                (ub.user_id IS NOT NULL) AS is_bookmarked,
+                COALESCE(up.is_attempted, FALSE) AS is_attempted,
+                COALESCE(up.is_correct, FALSE) AS is_correct,
+                up.selected_option
+            FROM exam_questions eq
+            LEFT JOIN repeat_counts rc ON rc.repeat_group = eq.repeat_group
+            LEFT JOIN user_bookmarks ub ON ub.exam_question_id = eq.id AND ub.user_id = %s
+            LEFT JOIN user_qb_progress up ON up.exam_question_id = eq.id AND up.user_id = %s
+            {where_sql}
+            ORDER BY eq.exam_year DESC, eq.marks ASC, eq.question_number ASC, eq.sub_part ASC;
+        """
+
+        with conn.cursor() as cur:
+            cur.execute(query, [user_id or "", user_id or ""] + params)
+            rows = cur.fetchall()
+
+        return [
+            {
+                "id": r[0],
+                "exam_year": r[1],
+                "exam_session": r[2],
+                "question_number": r[3],
+                "sub_part": r[4],
+                "marks": r[5],
+                "question_type": r[6],
+                "chapter_name": r[7],
+                "question_en": r[8],
+                "question_ta": r[9],
+                "options": r[10],
+                "correct_option": r[11],
+                "answer_en": r[12],
+                "answer_ta": r[13],
+                "answer_tanglish": r[14],
+                "answer_tables": r[15],
+                "source_qp_file": r[16],
+                "source_qp_page": r[17],
+                "source_ak_file": r[18],
+                "source_ak_page": r[19],
+                "repeat_group": r[20],
+                "occurrences": r[21],
+                "appeared_years": r[22],
+                "is_bookmarked": bool(r[23]),
+                "is_attempted": bool(r[24]),
+                "is_correct": bool(r[25]),
+                "selected_option": r[26],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+@app.get("/api/qb/repeated")
+def qb_repeated_questions():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    eq.repeat_group,
+                    COUNT(*) AS occurrences,
+                    ARRAY_AGG(eq.exam_year ORDER BY eq.exam_year) AS years,
+                    MIN(eq.marks) AS marks,
+                    MIN(eq.chapter_name) AS chapter_name,
+                    MIN(eq.question_en) AS question_en,
+                    MIN(eq.question_ta) AS question_ta,
+                    (ARRAY_AGG(eq.options ORDER BY eq.exam_year DESC))[1] AS options,
+                    MIN(eq.correct_option) AS correct_option,
+                    MIN(eq.answer_en) AS answer_en,
+                    MIN(eq.answer_ta) AS answer_ta,
+                    MIN(eq.answer_tanglish) AS answer_tanglish
+                FROM exam_questions eq
+                WHERE eq.repeat_group IS NOT NULL
+                GROUP BY eq.repeat_group
+                HAVING COUNT(*) > 1
+                ORDER BY COUNT(*) DESC, MIN(eq.marks) ASC;
+                """
+            )
+            rows = cur.fetchall()
+        return [
+            {
+                "repeat_group": r[0],
+                "occurrences": r[1],
+                "years": r[2],
+                "marks": r[3],
+                "chapter_name": r[4],
+                "question_en": r[5],
+                "question_ta": r[6],
+                "options": r[7],
+                "correct_option": r[8],
+                "answer_en": r[9],
+                "answer_ta": r[10],
+                "answer_tanglish": r[11],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+@app.post("/api/qb/bookmarks/{question_id}")
+def qb_toggle_bookmark(question_id: int, authorization: str | None = Header(default=None)):
+    user_id = get_supabase_user_id(authorization)
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM user_bookmarks WHERE user_id = %s AND exam_question_id = %s;",
+                    (user_id, question_id),
+                )
+                exists = cur.fetchone() is not None
+                if exists:
+                    cur.execute(
+                        "DELETE FROM user_bookmarks WHERE user_id = %s AND exam_question_id = %s;",
+                        (user_id, question_id),
+                    )
+                    return {"bookmarked": False}
+                cur.execute(
+                    "INSERT INTO user_bookmarks (user_id, exam_question_id) VALUES (%s, %s);",
+                    (user_id, question_id),
+                )
+                return {"bookmarked": True}
+    finally:
+        conn.close()
+
+
+@app.post("/api/qb/questions/{question_id}/attempt")
+def qb_record_attempt(
+    question_id: int,
+    payload: AttemptRequest,
+    authorization: str | None = Header(default=None),
+):
+    user_id = get_supabase_user_id(authorization)
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO user_qb_progress (user_id, exam_question_id, is_attempted, is_correct, selected_option, updated_at)
+                    VALUES (%s, %s, TRUE, %s, %s, NOW())
+                    ON CONFLICT (user_id, exam_question_id) DO UPDATE
+                    SET is_attempted = TRUE,
+                        is_correct = EXCLUDED.is_correct,
+                        selected_option = EXCLUDED.selected_option,
+                        updated_at = NOW();
+                    """,
+                    (user_id, question_id, payload.is_correct, payload.selected_option),
+                )
+        return {"status": "ok"}
+    finally:
+        conn.close()
+
+
+@app.get("/api/qb/mock-test")
+def qb_mock_test(
+    year: int | None = None,
+    marks: int | None = 1,
+    limit: int = 10,
+):
+    limit = max(1, min(limit, 30))
+    conn = get_connection()
+    try:
+        conditions = []
+        params: list = []
+        if year is not None:
+            conditions.append("exam_year = %s")
+            params.append(year)
+        if marks is not None:
+            conditions.append("marks = %s")
+            params.append(marks)
+        where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id, exam_year, exam_session, question_number, marks, question_type,
+                       chapter_name, question_en, question_ta, options, correct_option,
+                       answer_en, answer_ta, answer_tanglish, answer_tables
+                FROM exam_questions
+                {where_sql}
+                ORDER BY RANDOM()
+                LIMIT %s;
+                """,
+                params,
+            )
+            rows = cur.fetchall()
+        return [
+            {
+                "id": r[0],
+                "exam_year": r[1],
+                "exam_session": r[2],
+                "question_number": r[3],
+                "marks": r[4],
+                "question_type": r[5],
+                "chapter_name": r[6],
+                "question_en": r[7],
+                "question_ta": r[8],
+                "options": r[9],
+                "correct_option": r[10],
+                "answer_en": r[11],
+                "answer_ta": r[12],
+                "answer_tanglish": r[13],
+                "answer_tables": r[14],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()

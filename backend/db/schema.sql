@@ -42,3 +42,48 @@ CREATE TABLE IF NOT EXISTS user_progress (
     PRIMARY KEY (user_id, question_id)
 );
 
+CREATE TABLE IF NOT EXISTS exam_questions (
+    id SERIAL PRIMARY KEY,
+    exam_year INTEGER NOT NULL,
+    exam_session TEXT NOT NULL,
+    question_number INTEGER NOT NULL,
+    sub_part TEXT NOT NULL DEFAULT '',
+    marks INTEGER NOT NULL,
+    question_type TEXT NOT NULL,
+    chapter_name TEXT NOT NULL DEFAULT 'General',
+    question_en TEXT NOT NULL,
+    question_ta TEXT NOT NULL DEFAULT '',
+    options JSONB,
+    correct_option TEXT,
+    answer_en TEXT NOT NULL DEFAULT 'Answer not available',
+    answer_ta TEXT NOT NULL DEFAULT '',
+    answer_tanglish TEXT NOT NULL DEFAULT '',
+    answer_tables JSONB NOT NULL DEFAULT '[]'::jsonb,
+    source_qp_file TEXT NOT NULL,
+    source_qp_page INTEGER,
+    source_ak_file TEXT,
+    source_ak_page INTEGER,
+    repeat_group TEXT,
+    UNIQUE (exam_year, question_number, sub_part)
+);
+
+CREATE INDEX IF NOT EXISTS idx_exam_q_year_marks ON exam_questions(exam_year, marks, question_number);
+CREATE INDEX IF NOT EXISTS idx_exam_q_repeat ON exam_questions(repeat_group);
+
+CREATE TABLE IF NOT EXISTS user_bookmarks (
+    user_id TEXT NOT NULL,
+    exam_question_id INTEGER NOT NULL REFERENCES exam_questions(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, exam_question_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_qb_progress (
+    user_id TEXT NOT NULL,
+    exam_question_id INTEGER NOT NULL REFERENCES exam_questions(id) ON DELETE CASCADE,
+    is_attempted BOOLEAN NOT NULL DEFAULT TRUE,
+    is_correct BOOLEAN NOT NULL DEFAULT FALSE,
+    selected_option TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, exam_question_id)
+);
+
